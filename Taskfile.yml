@@ -1,0 +1,58 @@
+version: "3"
+
+vars:
+  HOST: "127.0.0.1"
+  PORT: "8000"
+  WS: "ws://{{.HOST}}:{{.PORT}}/ws_query"
+
+tasks:
+  server:
+    desc: Run Litestar dev server with reload & debug
+    cmds:
+      - litestar run --host {{.HOST}} --port {{.PORT}} --reload --debug
+    env:
+      PYTHONUNBUFFERED: "1"
+    interactive: true   # keep TTY + Ctrl-C
+
+  wait:
+    desc: Wait for the HTTP server to become ready
+    silent: true
+    cmds:
+      - |
+        bash -ceu '
+        echo "Waiting for server at http://{{.HOST}}:{{.PORT}}/ ..."
+        sleep 4  # give server some time to start 
+        for i in {1..120}; do
+          if curl -sSf "http://{{.HOST}}:{{.PORT}}/" >/dev/null; then
+            echo "Server is up."
+            exit 0
+          fi
+          sleep 0.5
+        done
+        echo "Server did not start in time." >&2
+        exit 1
+        '
+
+  seed:
+    desc: Call /cc once the server is up
+    deps: [wait]
+    cmds:
+      - curl -sS "http://{{.HOST}}:{{.PORT}}/cc" && echo
+
+  client:
+    desc: Run the streaming client
+    deps: [seed]
+    cmds:
+      - python client.py
+    env:
+      PYTHONUNBUFFERED: "1"
+    interactive: true
+
+  # Run everything together: deps run IN PARALLEL
+  all:
+    desc: Start server + seed + client together
+    # cmds:
+    #   - task --parallel server seed client
+    deps:
+      - server
+      - client
